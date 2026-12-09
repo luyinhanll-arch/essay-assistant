@@ -80,6 +80,7 @@ function EditorContent() {
   const [isRevising, setIsRevising] = useState(false)
   const [reviseParagraphIdx, setReviseParagraphIdx] = useState<number | null>(null)
   const [generating, setGenerating] = useState(false)
+  const [generationError, setGenerationError] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [exportOpen, setExportOpen] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -287,26 +288,24 @@ function EditorContent() {
 
   async function generateDraft() {
     setGenerating(true)
+    setGenerationError('')
     try {
       const res = await fetch('/api/draft', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ summaries: step1Summaries, framework, essayType, targetProgram, wordLimit }),
       })
-      if (!res.ok) throw new Error('生成失败')
-      const reader = res.body!.getReader()
-      const decoder = new TextDecoder()
-      let fullText = ''
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        fullText += decoder.decode(value, { stream: true })
-        setText(fullText)
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data.error || '初稿生成失败，请重试')
       }
+      const fullText = await res.text()
+      setText(fullText)
       setDraft(fullText)
       if (showZh) await translate(fullText)
     } catch (err) {
       console.error(err)
+      setGenerationError(err instanceof Error ? err.message : '初稿生成失败，请重试')
     } finally {
       setGenerating(false)
     }
@@ -790,6 +789,12 @@ function EditorContent() {
 
         {/* Editor */}
         <div className="flex-1 flex flex-col overflow-hidden bg-white">
+          {generationError && (
+            <div role="alert" className="flex items-center justify-between gap-4 border-b border-red-100 bg-red-50 px-6 py-3 text-sm text-red-700">
+              <span>{generationError}</span>
+              <button onClick={generateDraft} disabled={generating} className="shrink-0 underline disabled:opacity-40">重新生成</button>
+            </div>
+          )}
           <div className="flex-1 flex overflow-hidden">
 
             {/* English side */}
@@ -799,7 +804,7 @@ function EditorContent() {
                 <div className="flex-1 flex flex-col items-center justify-center">
                   <div className="w-12 h-12 rounded-full border-2 border-stone-500 border-t-transparent animate-spin mb-4" />
                   <p className="text-stone-500">正在生成初稿...</p>
-                  <p className="text-stone-400 text-sm mt-1">约需 15-30 秒</p>
+                  <p className="text-stone-400 text-sm mt-1">正在按框架组织内容，请稍候</p>
                 </div>
               ) : showSentView ? (
                 <div
